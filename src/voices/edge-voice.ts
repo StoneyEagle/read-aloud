@@ -35,9 +35,13 @@ function configMessage(): string {
 	return `${headers}{"context":{"synthesis":{"audio":{${options},"outputFormat":"${AUDIO_FORMAT}"}}}}`;
 }
 
+// A Microsoft voice id starts with its locale: "nl-NL-ColetteNeural" speaks nl-NL.
+const localeOf = (voice: string): string =>
+	voice.split('-').slice(0, 2).join('-');
+
 function ssmlMessage(text: string, voice: string): string {
 	const prosody = `<prosody rate='+0%' pitch='+0Hz'>${escapeXml(text)}</prosody>`;
-	const ssml = `<speak version='1.0' xmlns='${SSML_NAMESPACE}' xml:lang='en-US'>` +
+	const ssml = `<speak version='1.0' xmlns='${SSML_NAMESPACE}' xml:lang='${localeOf(voice)}'>` +
 		`<voice name='${escapeXml(voice)}'>${prosody}</voice></speak>`;
 	const headers = `X-RequestId:${newId()}\r\nContent-Type:application/ssml+xml\r\n` +
 		`X-Timestamp:${stamp()}\r\nPath:ssml\r\n\r\n`;

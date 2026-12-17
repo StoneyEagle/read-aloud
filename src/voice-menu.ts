@@ -19,7 +19,8 @@ function languageName(code: string): string {
 
 function fillLanguages(): void {
 	const codes = Catalog.languages();
-	const wanted = Storage.get('read-aloud-lang', 'en');
+	// A refill (the browser found more voices) keeps the language shown, which may be the file's own.
+	const wanted = langSelect.value || Storage.get('read-aloud-lang', 'en');
 	const options = codes.map((code) => new Option(languageName(code), code));
 
 	langSelect.replaceChildren(...options);

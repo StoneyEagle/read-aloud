@@ -14,8 +14,10 @@ import {
 	voiceSelect,
 	volumeSlider,
 } from './dom.ts';
+import { ensureIsolation } from './isolation.ts';
 import * as Reader from './playback/reader.ts';
 import * as Storage from './storage.ts';
+import { detectLanguage } from './text/language.ts';
 import { renderMarkdown } from './text/markdown-blocks.ts';
 import { describeEngine, fillVoices, loadMenus } from './voice-menu.ts';
 import * as BrowserVoice from './voices/browser-voice.ts';
@@ -56,8 +58,44 @@ function showPlace(blocks: Element[], place: Storage.Place): void {
 	}
 }
 
+function applyLanguage(): void {
+	document.documentElement.lang = langSelect.value;
+	fillVoices();
+	Reader.voiceChanged();
+}
+
+// Only a language picked by hand is kept; a detected one belongs to its file.
+function onLanguageChange(): void {
+	Storage.set('read-aloud-lang', langSelect.value);
+	applyLanguage();
+}
+
+// The language of the prose, not of the code blocks. English when it cannot be told for sure.
+async function languageOf(blocks: Element[]): Promise<string> {
+	const prose = blocks.filter((block) => !block.matches('pre')).map((block) => block.textContent);
+	const detected = await detectLanguage(prose.join('\n')).catch(() => '');
+
+	return Catalog.languages().includes(detected)
+		? detected
+		: 'en';
+}
+
+// Each file is read in its own language, not in the one the menu last showed.
+function useLanguage(lang: string): void {
+	if (lang !== langSelect.value) {
+		langSelect.value = lang;
+		applyLanguage();
+	}
+}
+
+let shownCount = 0;
+
 // Returns true when the file has text to read.
-function show(markdown: string, name: string): boolean {
+async function show(markdown: string, name: string): Promise<boolean> {
+	shownCount += 1;
+
+	const showing = shownCount;
+
 	Reader.loadDocument(`${name}:${markdown.length}`);
 	doc.innerHTML = renderMarkdown(markdown);
 	doc.hidden = false;
@@ -71,7 +109,8 @@ function show(markdown: string, name: string): boolean {
 		: ' This file is too large to reopen after a reload.';
 
 	prepareBlocks(blocks);
-	readButton.disabled = blocks.length === 0;
+	// Read waits for the language, or the first lines would play in the old one.
+	readButton.disabled = true;
 	document.title = `${name} · Read aloud`;
 	window.scrollTo({ top: 0 });
 	showPlace(blocks, place);
@@ -80,13 +119,23 @@ function show(markdown: string, name: string): boolean {
 		? `${name} has no text to read.`
 		: `${name}: ${blocks.length} paragraphs.${resumeNote(place, blocks.length)}${tooLarge}`);
 
+	const lang = await languageOf(blocks);
+
+	// Another file opened while this one was being looked at: that one wins.
+	if (showing !== shownCount) {
+		return false;
+	}
+
+	useLanguage(lang);
+	readButton.disabled = blocks.length === 0;
+
 	return blocks.length > 0;
 }
 
-function reopenKeptFile(): void {
+async function reopenKeptFile(): Promise<void> {
 	const kept = Storage.keptFile();
 
-	if (kept && show(kept.markdown, kept.name)) {
+	if (kept && await show(kept.markdown, kept.name)) {
 		Reader.startWhereLooking();
 	}
 }
@@ -103,7 +152,7 @@ async function openFile(file: File | undefined): Promise<void> {
 	}
 
 	try {
-		show(await file.text(), file.name);
+		await show(await file.text(), file.name);
 	} catch {
 		say(`${file.name} could not be read.`, true);
 	}
@@ -138,18 +187,11 @@ function onDocClick(event: MouseEvent): void {
 		? Reader.collect().indexOf(block)
 		: -1;
 
-	if (target?.closest('a') || index < 0) {
+	if (target?.closest('a') || index < 0 || readButton.disabled) {
 		return;
 	}
 
 	Reader.readFrom(index);
-}
-
-function onLanguageChange(): void {
-	Storage.set('read-aloud-lang', langSelect.value);
-	document.documentElement.lang = langSelect.value;
-	fillVoices();
-	Reader.voiceChanged();
 }
 
 function onVoiceChange(): void {
@@ -196,7 +238,7 @@ function onPaste(event: ClipboardEvent): void {
 	const text = event.clipboardData?.getData('text/plain') ?? '';
 
 	if (!inField && text.trim() !== '') {
-		show(text, 'Pasted text');
+		void show(text, 'Pasted text');
 	}
 }
 
@@ -248,6 +290,8 @@ function listen(): void {
 }
 
 const savedVolume = Math.round(Reader.getVolume() * 100);
+
+void ensureIsolation();
 
 volumeSlider.value = String(savedVolume);
 listen();
