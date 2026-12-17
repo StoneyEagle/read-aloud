@@ -13,11 +13,12 @@ import {
 } from '../dom.ts';
 import * as Storage from '../storage.ts';
 import { blocksOf, isSection, speechesOf } from '../text/reading-text.ts';
-import { refreshMenus } from '../voice-menu.ts';
-import * as BrowserVoice from '../voices/browser-voice.ts';
+import { NO_VOICE, refreshMenus } from '../voice-menu.ts';
 import * as Catalog from '../voices/catalog.ts';
 import type { ClipEngine } from '../voices/types.ts';
+import * as AudioFocus from './audio-focus.ts';
 import * as Clips from './clips.ts';
+import * as MediaSession from './media-session.ts';
 import * as Prebuffer from './prebuffer.ts';
 
 type State = 'idle' | 'playing' | 'paused';
@@ -64,7 +65,9 @@ let blockIndex = 0;
 let sentenceIndex = 0;
 let runId = 0;
 let loading = false; // waiting for a clip
-let player: HTMLAudioElement | null = null; // the clip now playing
+// One audio element for every clip: a phone with the screen off lets it play line after line.
+const clipAudio = new Audio();
+let player: HTMLAudioElement | null = null; // clipAudio while a clip is playing
 let failures = 0; // lines in a row an engine could not deliver
 let rate = initialRate();
 let volume = initialVolume();
@@ -147,6 +150,22 @@ export function render(): void {
 	rateLabel.textContent = `${rate}×`;
 	bar.querySelector('[data-act="rate"]')?.setAttribute('aria-label', `Speed ${rate}×`);
 	readButton.textContent = readButtonText();
+	showOnLockScreen();
+}
+
+function showOnLockScreen(): void {
+	MediaSession.show({
+		state,
+		line: sentences[sentenceIndex] ?? '',
+		place: `Paragraph ${blockIndex + 1} of ${blocks.length}`,
+		file: document.title,
+	});
+
+	if (state === 'playing') {
+		AudioFocus.hold();
+	} else {
+		AudioFocus.release();
+	}
 }
 
 function setLoading(value: boolean): void {
@@ -161,8 +180,6 @@ function silence(): void {
 		player.pause();
 		player = null;
 	}
-
-	BrowserVoice.cancel();
 }
 
 function finished(id: number): void {
@@ -192,52 +209,67 @@ function waitForGesture(id: number): void {
 	say('Press Space, or select Resume, to continue reading.');
 }
 
-function onBrowserError(id: number, error: string): void {
+// No voice is left that can read: pause at this line, so Resume tries again from here.
+function pauseWithoutVoice(id: number, from: string): void {
 	if (id !== runId) {
 		return;
 	}
 
-	if (error === 'not-allowed') {
-		waitForGesture(id);
-
-		return;
-	}
-
-	stop();
-	say(`The voice stopped with an error: ${error}. Try another voice.`, true);
+	state = 'paused';
+	loading = false;
+	render();
+	say(`The ${from} voice is not answering. Check the internet connection, then select Resume.`, true);
 }
 
-function speakWithBrowser(text: string, id: number): void {
-	if (!BrowserVoice.available) {
-		stop();
-		say('This line could not be read, and this browser has no voices of its own.', true);
+// An engine stopped answering: the next engine reads, and the menu shows it.
+function fallBackFrom(engine: ClipEngine, id: number): void {
+	const lang = currentLang();
+	const next = Catalog.fallbackKey(lang, engine.name);
+	const from = Catalog.engineLabel(engine.name);
+
+	failures = 0;
+
+	if (next === '') {
+		pauseWithoutVoice(id, from);
 
 		return;
 	}
 
-	const key = currentVoiceKey();
-	const voiceId = Catalog.engineOf(key) === 'browser'
-		? Catalog.voiceIdOf(key)
-		: '';
-	const options = {
-		voiceId,
-		lang: currentLang(),
-		rate,
-		volume,
-	};
+	Catalog.markFailed(engine.name);
+	Catalog.remember(lang, next);
+	Clips.reset();
+	refreshMenus();
+	const to = Catalog.engineLabel(Catalog.engineOf(next));
 
-	BrowserVoice.speak(
-		text,
-		options,
-		() => finished(id),
-		(error) => onBrowserError(id, error),
-		() => id === runId,
+	say(
+		`The ${from} voice is not answering, so the ${to} voice reads now. ` +
+		`Reload the page to try the ${from} voice again.`,
+		true,
 	);
+
+	speak(true);
 }
 
-function playClip(url: string, text: string, id: number): void {
-	const audio = new Audio(url);
+// A line could not be made or played: try it again, and after a few misses use another voice.
+function lineFailed(engine: ClipEngine, id: number): void {
+	if (id !== runId) {
+		return;
+	}
+
+	failures += 1;
+
+	if (failures >= FAILURES_BEFORE_FALLBACK) {
+		fallBackFrom(engine, id);
+	} else {
+		speak(true);
+	}
+}
+
+function playClip(url: string, engine: ClipEngine, id: number): void {
+	const audio = clipAudio;
 	let gaveUp = false;
+
+	audio.src = url;
 
 	const fallback = (): void => {
 		if (id !== runId || gaveUp) {
@@ -250,7 +282,7 @@ function playClip(url: string, text: string, id: number): void {
 			player = null;
 		}
 
-		speakWithBrowser(text, id);
+		lineFailed(engine, id);
 	};
 
 	audio.playbackRate = rate;
@@ -261,6 +293,11 @@ function playClip(url: string, text: string, id: number): void {
 	player = audio;
 
 	audio.play().catch((error: Error) => {
+		// A pause before the sound started cancels play(): that is no failure.
+		if (error.name === 'AbortError') {
+			return;
+		}
+
 		if (error.name === 'NotAllowedError') {
 			waitForGesture(id);
 		} else {
@@ -289,41 +326,13 @@ function upcomingTexts(limit: number): string[] {
 	return texts;
 }
 
-// An engine stopped answering: the next engine reads, and the menu shows it.
-function fallBackFrom(engine: ClipEngine): void {
-	const lang = currentLang();
-	const next = Catalog.fallbackKey(lang, engine.name);
-
-	Catalog.markFailed(engine.name);
-	Catalog.remember(lang, next);
-	Clips.reset();
-	failures = 0;
-	refreshMenus();
-	const from = Catalog.engineLabel(engine.name);
-	const to = Catalog.engineLabel(Catalog.engineOf(next));
-
-	say(
-		`The ${from} voice is not answering, so the ${to} voice reads now. ` +
-		`Reload the page to try the ${from} voice again.`,
-		true,
-	);
-}
-
-function afterClip(url: string | null, engine: ClipEngine, text: string, id: number): void {
+function afterClip(url: string | null, engine: ClipEngine, id: number): void {
 	if (url) {
 		failures = 0;
-		playClip(url, text, id);
-
-		return;
+		playClip(url, engine, id);
+	} else {
+		lineFailed(engine, id);
 	}
-
-	failures += 1;
-
-	if (failures >= FAILURES_BEFORE_FALLBACK) {
-		fallBackFrom(engine);
-	}
-
-	speakWithBrowser(text, id);
 }
 
 async function speakWithClips(
@@ -364,7 +373,7 @@ async function speakWithClips(
 	}
 
 	setLoading(false);
-	afterClip(url, engine, text, id);
+	afterClip(url, engine, id);
 }
 
 // `fillBuffer` is true after a start or a jump, when no clips are loaded yet.
@@ -390,20 +399,16 @@ function speak(fillBuffer = false): void {
 	sentenceIndex = Math.max(0, Math.min(sentenceIndex, sentences.length - 1));
 	mark(block);
 	savePlace();
+	showOnLockScreen();
 	const text = sentences[sentenceIndex] ?? '';
 	const key = currentVoiceKey();
-	const engine = Catalog.clipEngineOf(key);
 
-	if (engine) {
-		void speakWithClips(engine, Catalog.voiceIdOf(key), text, id, fillBuffer);
-	} else {
-		speakWithBrowser(text, id);
-	}
+	void speakWithClips(Catalog.clipEngineOf(key), Catalog.voiceIdOf(key), text, id, fillBuffer);
 }
 
 export function start(place: Storage.Place): void {
-	if (Catalog.engineOf(currentVoiceKey()) === 'browser' && !BrowserVoice.available) {
-		say('This browser cannot read aloud. Open this page in Microsoft Edge.', true);
+	if (currentVoiceKey() === '') {
+		say(NO_VOICE, true);
 
 		return;
 	}
@@ -469,7 +474,13 @@ function resume(): void {
 
 	if (player && player.currentTime > 0 && !player.ended) {
 		player.playbackRate = rate;
-		player.play().catch(() => speak(true));
+
+		player.play().catch((error: Error) => {
+			// A quick pause again cancels play(); only a real failure starts the line anew.
+			if (error.name !== 'AbortError' && state === 'playing') {
+				speak(true);
+			}
+		});
 	} else {
 		speak(true);
 	}
@@ -488,6 +499,9 @@ export function toggle(): void {
 export function stop(): void {
 	runId += 1;
 	silence();
+	// Empty, so the phone drops the last line from its notification.
+	clipAudio.removeAttribute('src');
+	clipAudio.load();
 	Clips.dropQueued();
 	mark(undefined);
 	blocks = [];
@@ -565,15 +579,13 @@ export function cycleRate(): void {
 	Storage.set('read-aloud-rate', String(rate));
 	render();
 
-	// A clip changes speed as it plays; the browser voice fixes it per line, so that line restarts.
+	// A clip changes speed as it plays.
 	if (player) {
 		player.playbackRate = rate;
-	} else if (state === 'playing' && Catalog.engineOf(currentVoiceKey()) === 'browser') {
-		speak();
 	}
 }
 
-// A clip changes volume as it plays; the browser voice takes the new volume from the next line.
+// A clip changes volume as it plays.
 export function setVolume(percent: number): void {
 	volume = percent / 100;
 	Storage.set('read-aloud-volume', String(percent));

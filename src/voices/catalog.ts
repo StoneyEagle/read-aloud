@@ -1,13 +1,13 @@
 /* One voice menu for every engine. An option key is "engine:id", for example
-   "kokoro:af_heart", "edge:en-US-AriaNeural" or "browser:" (the browser's best voice). */
+   "kokoro:af_heart" or "edge:en-US-AriaNeural". The browser's own voices are never used:
+   they sound robotic, so a failing voice hands over to the other neural voice instead. */
 import { merge } from '@nomercy-entertainment/strict-typescript/array';
 import * as Storage from '../storage.ts';
-import * as BrowserVoice from './browser-voice.ts';
 import { EdgeVoice } from './edge-voice.ts';
 import { KokoroVoice } from './kokoro-voice.ts';
 import type { ClipEngine, ClipEngineName, VoiceInfo } from './types.ts';
 
-export type EngineName = ClipEngineName | 'browser';
+export type EngineName = ClipEngineName;
 
 export interface VoiceChoice {
 	key: string;
@@ -35,7 +35,6 @@ const CLIP_ENGINES = {
 const ENGINE_LABELS = {
 	kokoro: 'Kokoro',
 	edge: 'Microsoft',
-	browser: 'browser',
 } as const satisfies Readonly<Record<EngineName, string>>;
 
 let edgeVoices: VoiceInfo[] = [];
@@ -52,29 +51,18 @@ export const keyOf = (engine: EngineName, id: string): string => `${engine}:${id
 export function engineOf(key: string): EngineName {
 	const engine = key.slice(0, key.indexOf(':'));
 
-	return engine === 'kokoro' || engine === 'edge'
+	return engine === 'kokoro'
 		? engine
-		: 'browser';
+		: 'edge';
 }
 
 export const voiceIdOf = (key: string): string => key.slice(key.indexOf(':') + 1);
 
-// The clip engine behind an option key, or null when the browser speaks it directly.
-export function clipEngineOf(key: string): ClipEngine | null {
-	const engine = engineOf(key);
-
-	return engine === 'browser'
-		? null
-		: CLIP_ENGINES[engine];
-}
+export const clipEngineOf = (key: string): ClipEngine => CLIP_ENGINES[engineOf(key)];
 
 const showsKokoro = (): boolean => KokoroVoice.available && !failed.has('kokoro');
 
 const showsEdge = (): boolean => EdgeVoice.available && !failed.has('edge');
-
-// The browser's own voices are the last resort: for a browser that is not Edge, or once another engine failed.
-const showsBrowser = (): boolean =>
-	BrowserVoice.available && (!EdgeVoice.available || failed.size > 0);
 
 async function loadEdgeVoices(): Promise<VoiceInfo[]> {
 	try {
@@ -99,12 +87,6 @@ export function languages(): string[] {
 
 	if (showsEdge()) {
 		for (const voice of edgeVoices) {
-			codes.add(shortLang(voice.lang));
-		}
-	}
-
-	if (showsBrowser()) {
-		for (const voice of BrowserVoice.list()) {
 			codes.add(shortLang(voice.lang));
 		}
 	}
@@ -149,41 +131,28 @@ function edgeGroups(lang: string): VoiceGroup[] {
 		: [{ label: 'Microsoft', choices: matching.map((voice) => toChoice('edge', voice)) }];
 }
 
-function browserGroups(lang: string): VoiceGroup[] {
-	if (!showsBrowser()) {
-		return [];
-	}
-
-	const own = BrowserVoice.choices(lang).map((voice) => toChoice('browser', {
-		id: voice.name,
-		lang: voice.lang,
-		label: voice.name,
-	}));
-	const automatic = { key: keyOf('browser', ''), label: 'Automatic (best voice)' };
-
-	return [{ label: 'This browser', choices: [automatic, ...own] }];
-}
-
 export const groups = (lang: string): readonly VoiceGroup[] =>
-	merge(kokoroGroups(lang), edgeGroups(lang), browserGroups(lang));
+	merge(kokoroGroups(lang), edgeGroups(lang));
 
-function browserBestKey(lang: string): string {
-	const best = BrowserVoice.choices(lang)[0];
+const kokoroKey = (lang: string): string =>
+	lang === 'en' && showsKokoro()
+		? keyOf('kokoro', DEFAULT_KOKORO)
+		: '';
 
-	return keyOf('browser', best?.name ?? '');
-}
-
-// Kokoro with a graphics card, else Microsoft, else the best browser voice.
-export function defaultKey(lang: string): string {
-	if (lang === 'en' && hasGpu && showsKokoro()) {
-		return keyOf('kokoro', DEFAULT_KOKORO);
-	}
-
+function edgeKey(lang: string): string {
 	const edge = edgeGroups(lang)[0]?.choices ?? [];
 	const aria = edge.find((choice) => choice.key === keyOf('edge', DEFAULT_EDGE));
-	const first = aria ?? edge[0];
 
-	return first?.key ?? browserBestKey(lang);
+	return (aria ?? edge[0])?.key ?? '';
+}
+
+// Kokoro with a graphics card, else Microsoft, else Kokoro on the processor.
+export function defaultKey(lang: string): string {
+	if (hasGpu && kokoroKey(lang) !== '') {
+		return kokoroKey(lang);
+	}
+
+	return edgeKey(lang) || kokoroKey(lang);
 }
 
 const storedKey = (lang: string): string => `read-aloud-voice-${lang}`;
@@ -206,11 +175,8 @@ export const markFailed = (engine: EngineName): void => {
 	failed.add(engine);
 };
 
-// The voice to read with once an engine stopped answering: Microsoft after Kokoro, else the browser.
-export function fallbackKey(lang: string, from: EngineName): string {
-	const edge = from === 'kokoro'
-		? edgeGroups(lang)[0]?.choices[0]
-		: undefined;
-
-	return edge?.key ?? browserBestKey(lang);
-}
+// The voice to read with once an engine stopped answering: the other neural voice, or '' for none.
+export const fallbackKey = (lang: string, from: EngineName): string =>
+	from === 'kokoro'
+		? edgeKey(lang)
+		: kokoroKey(lang);

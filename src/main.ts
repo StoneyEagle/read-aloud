@@ -15,12 +15,12 @@ import {
 	volumeSlider,
 } from './dom.ts';
 import { ensureIsolation } from './isolation.ts';
+import * as MediaSession from './playback/media-session.ts';
 import * as Reader from './playback/reader.ts';
 import * as Storage from './storage.ts';
 import { detectLanguage } from './text/language.ts';
 import { renderMarkdown } from './text/markdown-blocks.ts';
-import { describeEngine, fillVoices, loadMenus } from './voice-menu.ts';
-import * as BrowserVoice from './voices/browser-voice.ts';
+import { describeEngine, fillVoices, loadMenus, showLanguage } from './voice-menu.ts';
 import * as Catalog from './voices/catalog.ts';
 import { type KokoroProgress, KokoroVoice } from './voices/kokoro-voice.ts';
 
@@ -75,15 +75,18 @@ async function languageOf(blocks: Element[]): Promise<string> {
 	const prose = blocks.filter((block) => !block.matches('pre')).map((block) => block.textContent);
 	const detected = await detectLanguage(prose.join('\n')).catch(() => '');
 
-	return Catalog.languages().includes(detected)
-		? detected
-		: 'en';
+	return detected || 'en';
 }
 
-// Each file is read in its own language, not in the one the menu last showed.
+// Each file is read in its own language, not in the one the menu last showed. A language no
+// voice here speaks still shows, with no voice, so an English voice never reads it.
 function useLanguage(lang: string): void {
-	if (lang !== langSelect.value) {
-		langSelect.value = lang;
+	const shown = langSelect.value;
+
+	showLanguage(lang);
+	langSelect.value = lang;
+
+	if (lang !== shown) {
 		applyLanguage();
 	}
 }
@@ -167,6 +170,23 @@ const BAR_ACTIONS: ReadonlyMap<string, () => void> = new Map([
 	['prevParagraph', () => Reader.step(-1, 'paragraph')],
 	['nextParagraph', () => Reader.step(1, 'paragraph')],
 ]);
+
+// The lock screen, notification and headset: play and pause only act when they change something.
+const LOCK_SCREEN_CONTROLS = {
+	play: () => {
+		if (Reader.getState() !== 'playing' && !readButton.disabled) {
+			startOrToggle();
+		}
+	},
+	pause: () => {
+		if (Reader.getState() === 'playing') {
+			Reader.toggle();
+		}
+	},
+	stop: Reader.stop,
+	previous: () => Reader.step(-1, 'paragraph'),
+	next: () => Reader.step(1, 'paragraph'),
+} as const satisfies MediaSession.Controls;
 
 function onBarClick(event: MouseEvent): void {
 	const target = event.target instanceof Element
@@ -270,10 +290,6 @@ function onKokoroProgress(progress: KokoroProgress): void {
 	}
 }
 
-function reloadMenus(): void {
-	void loadMenus();
-}
-
 function listen(): void {
 	openButton.addEventListener('click', () =>
 		fileInput.click());
@@ -296,8 +312,8 @@ function listen(): void {
 	window.addEventListener('drop', onDrop);
 	window.addEventListener('paste', onPaste);
 	window.addEventListener('pagehide', Reader.stop);
+	MediaSession.connect(LOCK_SCREEN_CONTROLS);
 	KokoroVoice.listen(onKokoroProgress);
-	BrowserVoice.onChange(reloadMenus);
 }
 
 const savedVolume = Math.round(Reader.getVolume() * 100);

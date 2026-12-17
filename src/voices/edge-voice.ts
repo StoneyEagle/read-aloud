@@ -7,7 +7,8 @@ import type { ClipEngine, VoiceInfo } from './types.ts';
 const SERVICE = 'https://speech.platform.bing.com/consumer/speech/synthesize/readaloud';
 const WS_URL = 'wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1';
 const VOICES_URL = `${SERVICE}/voices/list?trustedclienttoken=${TRUSTED_CLIENT_TOKEN}`;
-const EDGE_VERSION = navigator.userAgent.match(/Edg\/([\d.]+)/)?.[1];
+// Edge on a computer says "Edg/", Edge for Android "EdgA/"; Microsoft accepts both (tested 2026-12-17).
+const EDGE_VERSION = navigator.userAgent.match(/EdgA?\/([\d.]+)/)?.[1];
 const GEC_VERSION = `2-${EDGE_VERSION ?? '143.0.3650.75'}`;
 const CONNECT_TRIES = 3;
 const CLIP_TIMEOUT_MS = 20000;
