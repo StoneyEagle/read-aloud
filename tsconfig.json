@@ -1,0 +1,9 @@
+{
+	"extends": "@nomercy-entertainment/strict-typescript/tsconfig/dom.json",
+	"compilerOptions": {
+		"types": ["vite/client"],
+		"allowImportingTsExtensions": true,
+		"noEmit": true
+	},
+	"include": ["src", "vite.config.ts"]
+}

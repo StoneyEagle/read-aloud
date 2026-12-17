@@ -1,0 +1,254 @@
+/* Wires the page: the buttons, the keys, dropping and pasting files, and the first load. */
+import './styles/reader.css';
+import {
+	bar,
+	currentLang,
+	currentVoiceKey,
+	doc,
+	drop,
+	fileInput,
+	langSelect,
+	openButton,
+	readButton,
+	say,
+	voiceSelect,
+	volumeSlider,
+} from './dom.ts';
+import * as Reader from './playback/reader.ts';
+import * as Storage from './storage.ts';
+import { renderMarkdown } from './text/markdown-blocks.ts';
+import { describeEngine, fillVoices, loadMenus } from './voice-menu.ts';
+import * as BrowserVoice from './voices/browser-voice.ts';
+import * as Catalog from './voices/catalog.ts';
+import { KokoroVoice } from './voices/kokoro-voice.ts';
+
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+function startOrToggle(): void {
+	if (Reader.getState() === 'idle') {
+		Reader.startWhereLooking();
+	} else {
+		Reader.toggle();
+	}
+}
+
+function prepareBlocks(blocks: Element[]): void {
+	for (const block of blocks) {
+		block.setAttribute('data-block', '');
+		block.setAttribute('title', 'Select to read from here');
+	}
+}
+
+function resumeNote(place: Storage.Place, count: number): string {
+	const resumes = (place.block > 0 || place.sentence > 0) && place.block < count;
+
+	return resumes
+		? ` Read continues at paragraph ${place.block + 1}.`
+		: '';
+}
+
+function showPlace(blocks: Element[], place: Storage.Place): void {
+	const saved = blocks[place.block];
+
+	if (saved && resumeNote(place, blocks.length) !== '') {
+		saved.scrollIntoView({ block: 'center' }); // at once, so Read sees it on screen
+		Reader.mark(saved);
+	}
+}
+
+// Returns true when the file has text to read.
+function show(markdown: string, name: string): boolean {
+	Reader.loadDocument(`${name}:${markdown.length}`);
+	doc.innerHTML = renderMarkdown(markdown);
+	doc.hidden = false;
+	drop.hidden = true;
+
+	const blocks = Reader.collect();
+	const place = Reader.currentPlace();
+	const kept = Storage.keepFile(name, markdown);
+	const tooLarge = kept
+		? ''
+		: ' This file is too large to reopen after a reload.';
+
+	prepareBlocks(blocks);
+	readButton.disabled = blocks.length === 0;
+	document.title = `${name} · Read aloud`;
+	window.scrollTo({ top: 0 });
+	showPlace(blocks, place);
+
+	say(blocks.length === 0
+		? `${name} has no text to read.`
+		: `${name}: ${blocks.length} paragraphs.${resumeNote(place, blocks.length)}${tooLarge}`);
+
+	return blocks.length > 0;
+}
+
+function reopenKeptFile(): void {
+	const kept = Storage.keptFile();
+
+	if (kept && show(kept.markdown, kept.name)) {
+		Reader.startWhereLooking();
+	}
+}
+
+async function openFile(file: File | undefined): Promise<void> {
+	if (!file) {
+		return;
+	}
+
+	if (file.size > MAX_FILE_BYTES) {
+		say(`${file.name} is larger than 5 MB. Choose a smaller Markdown file.`, true);
+
+		return;
+	}
+
+	try {
+		show(await file.text(), file.name);
+	} catch {
+		say(`${file.name} could not be read.`, true);
+	}
+}
+
+const BAR_ACTIONS: ReadonlyMap<string, () => void> = new Map([
+	['toggle', Reader.toggle],
+	['stop', Reader.stop],
+	['rate', Reader.cycleRate],
+	['prevSection', () => Reader.step(-1, 'section')],
+	['nextSection', () => Reader.step(1, 'section')],
+	['prevParagraph', () => Reader.step(-1, 'paragraph')],
+	['nextParagraph', () => Reader.step(1, 'paragraph')],
+]);
+
+function onBarClick(event: MouseEvent): void {
+	const target = event.target instanceof Element
+		? event.target
+		: null;
+	const action = target?.closest('button')?.dataset.act ?? '';
+
+	BAR_ACTIONS.get(action)?.();
+}
+
+// Select any paragraph to read from there. A link still opens as a link.
+function onDocClick(event: MouseEvent): void {
+	const target = event.target instanceof Element
+		? event.target
+		: null;
+	const block = target?.closest('[data-block]');
+	const index = block
+		? Reader.collect().indexOf(block)
+		: -1;
+
+	if (target?.closest('a') || index < 0) {
+		return;
+	}
+
+	Reader.readFrom(index);
+}
+
+function onLanguageChange(): void {
+	Storage.set('read-aloud-lang', langSelect.value);
+	document.documentElement.lang = langSelect.value;
+	fillVoices();
+	Reader.voiceChanged();
+}
+
+function onVoiceChange(): void {
+	Catalog.remember(currentLang(), currentVoiceKey());
+	describeEngine();
+	Reader.voiceChanged();
+}
+
+function focusIsOnPage(): boolean {
+	const active = document.activeElement;
+
+	return active === document.body || active === null;
+}
+
+function onKeyDown(event: KeyboardEvent): void {
+	const active = document.activeElement;
+	const inControls = focusIsOnPage() || active === readButton || bar.contains(active);
+
+	if (event.key === 'Escape' && Reader.getState() !== 'idle' && inControls) {
+		Reader.stop();
+	}
+
+	// Space starts, pauses and resumes when focus is on the page itself.
+	if (event.key === ' ' && focusIsOnPage() && !readButton.disabled) {
+		event.preventDefault();
+		startOrToggle();
+	}
+}
+
+function onDragLeave(event: DragEvent): void {
+	if (event.relatedTarget === null) {
+		document.body.classList.remove('dragging');
+	}
+}
+
+function onDrop(event: DragEvent): void {
+	event.preventDefault();
+	document.body.classList.remove('dragging');
+	void openFile(event.dataTransfer?.files[0]);
+}
+
+function onPaste(event: ClipboardEvent): void {
+	const inField = event.target instanceof Element && event.target.closest('input, select, textarea');
+	const text = event.clipboardData?.getData('text/plain') ?? '';
+
+	if (!inField && text.trim() !== '') {
+		show(text, 'Pasted text');
+	}
+}
+
+function onFileChosen(): void {
+	void openFile(fileInput.files?.[0]);
+	fileInput.value = '';
+}
+
+function onVolume(): void {
+	Reader.setVolume(Number(volumeSlider.value));
+}
+
+function onKokoroProgress(progress: { stage: string; percent?: number }): void {
+	if (progress.stage === 'download') {
+		say(`Downloading the Kokoro voice: ${progress.percent ?? 0}% (first time only)`);
+	}
+}
+
+function reloadMenus(): void {
+	void loadMenus();
+}
+
+function listen(): void {
+	openButton.addEventListener('click', () =>
+		fileInput.click());
+
+	fileInput.addEventListener('change', onFileChosen);
+	readButton.addEventListener('click', startOrToggle);
+	bar.addEventListener('click', onBarClick);
+	doc.addEventListener('click', onDocClick);
+	langSelect.addEventListener('change', onLanguageChange);
+	voiceSelect.addEventListener('change', onVoiceChange);
+	volumeSlider.addEventListener('input', onVolume);
+	window.addEventListener('keydown', onKeyDown);
+
+	window.addEventListener('dragover', (event) => {
+		event.preventDefault();
+		document.body.classList.add('dragging');
+	});
+
+	window.addEventListener('dragleave', onDragLeave);
+	window.addEventListener('drop', onDrop);
+	window.addEventListener('paste', onPaste);
+	window.addEventListener('pagehide', Reader.stop);
+	KokoroVoice.listen(onKokoroProgress);
+	BrowserVoice.onChange(reloadMenus);
+}
+
+const savedVolume = Math.round(Reader.getVolume() * 100);
+
+volumeSlider.value = String(savedVolume);
+listen();
+Reader.render();
+// The voice menu must be filled before reading starts, or the first line uses no chosen voice.
+void loadMenus().then(reopenKeptFile);
