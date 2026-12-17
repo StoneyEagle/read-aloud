@@ -1,19 +1,23 @@
-/* Read aloud: page styles. One accent (emerald) marks the main action; everything else stays neutral. */
+/* Read aloud: page styles, in the look of NoMercy Share (NmTokens, ShareLook, SettingsStyles, BarStyles).
+   Near-black surfaces, full-pill controls, grey idle text. One teal accent marks only the active item. */
 
 :root {
-  --bg: #fafafa; --surface: #ffffff; --text: #18181b; --muted: #52525b;
-  --line: rgb(24 24 27 / 0.1); --hover: rgb(24 24 27 / 0.05);
-  --accent: #059669; --accent-text: #ffffff; --accent-soft: rgb(5 150 105 / 0.12);
-  --reading: rgb(5 150 105 / 0.14); --code: #f4f4f5; --error: #dc2626;
-  /* The bar: outer radius = inner radius + padding (concentric corners). */
-  --radius-outer: 24px; --pad-bar: 4px; --radius-inner: 20px;
+  /* Light tokens: ShareLook.Light (bar #FFFFFF, ring 12% black, hover 8%, pressed 14%), Nm-Accent #008573. */
+  --bg: #f4f4f4; --surface: #ffffff; --field: #ececec; --text: #1a1a1a; --muted: #6a6a6a;
+  --ring: rgb(0 0 0 / 12%); --hover: rgb(0 0 0 / 8%); --pressed: rgb(0 0 0 / 14%); --focus: #1a1a1a;
+  --accent: #008573; --reading: rgb(0 133 115 / 10%); --code: #ececec; --error: #c62828;
+  --shadow: 0 4px 12px rgb(0 0 0 / 14%);
+  /* Concentric: outer corner = pill radius + padding + ring. Bar: 18 + 8 + 1 = 27. Pill height 36 = radius 18. */
+  --pill: 9999px; --pad-bar: 8px; --radius-outer: 27px; --radius-card: 31px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #18181b; --surface: #27272a; --text: #f4f4f5; --muted: #a1a1aa;
-    --line: rgb(255 255 255 / 0.1); --hover: rgb(255 255 255 / 0.06);
-    --accent: #34d399; --accent-text: #052e1f; --accent-soft: rgb(52 211 153 / 0.15);
-    --reading: rgb(52 211 153 / 0.16); --code: #3f3f46; --error: #f87171;
+    /* Dark tokens: ShareLook.Dark (panel #161616, ring 25% white), Nm-Accent #0BD8B6. */
+    --bg: #101010; --surface: #161616; --field: #303030; --text: #ededed; --muted: #888888;
+    --ring: rgb(255 255 255 / 25%); --hover: rgb(255 255 255 / 12%); --pressed: rgb(255 255 255 / 20%);
+    --focus: #ededed;
+    --accent: #0bd8b6; --reading: rgb(11 216 182 / 10%); --code: #1f1f1f; --error: #ff6b6b;
+    --shadow: 0 4px 12px rgb(0 0 0 / 40%);
   }
 }
 
@@ -24,57 +28,88 @@ body {
   margin: 0; background: var(--bg); color: var(--text);
   font: 18px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-/* --- header ------------------------------------------------------------- */
+/* --- header: one floating panel, like the app's settings surface -------- */
 header {
-  position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
-  padding: 12px 20px; background: var(--surface); border-bottom: 1px solid var(--line);
+  position: sticky; top: 12px; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+  width: fit-content; max-width: calc(100vw - 24px); margin: 12px auto 0; padding: 12px;
+  background: var(--surface); border: 1px solid var(--ring); border-radius: var(--radius-card); box-shadow: var(--shadow);
+  font-size: 14px; line-height: 1.4;
 }
-header h1 { font-size: 1rem; margin: 0 auto 0 0; font-weight: 600; }
-label.field { display: flex; align-items: center; gap: 6px; font-size: 0.875rem; color: var(--muted); }
+header h1 { font-size: 14px; margin: 0 8px 0 12px; font-weight: 600; }
+label.field { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 select, button { font: inherit; color: inherit; }
 select {
-  font-size: 0.875rem; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line);
-  background: var(--surface); max-width: 20rem;
+  min-height: 36px; padding: 0 36px 0 14px; border-radius: var(--pill); border: 2px solid transparent;
+  background-color: var(--field); color: var(--text); max-width: 16rem; cursor: pointer; appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 8l5 5 5-5' fill='none' stroke='%23888888' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center; background-size: 18px;
 }
+/* Focus: a solid 2px outline (3:1+ on surface and field, and kept in forced-colors mode). */
 .btn {
-  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px;
-  border-radius: 10px; border: 1px solid var(--line); background: transparent; cursor: pointer; font-size: 0.9375rem;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 18px;
+  border-radius: var(--pill); border: 2px solid transparent; background: transparent; color: var(--muted); cursor: pointer;
 }
-.btn:hover { background: var(--hover); }
-.btn.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; font-weight: 600; }
-.btn.primary:hover { filter: brightness(1.05); }
-.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn:hover, .btn:focus-visible { background: var(--hover); color: var(--text); }
+.btn:active { background: var(--pressed); }
+/* The one primary action: a solid neutral pill (text colour on surface colour), never accent-filled.
+   The selects stay quiet grey fields, so Read is the only strong pill in the header. */
+.btn.primary, #bar button.primary { background: var(--text); color: var(--surface); font-weight: 600; }
+.btn.primary:hover, .btn.primary:focus-visible, #bar button.primary:hover, #bar button.primary:focus-visible {
+  background: var(--text); color: var(--surface); opacity: 0.85;
+}
+.btn.primary:active, #bar button.primary:active { opacity: 0.7; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; background: transparent; }
+.btn.primary:disabled { background: var(--field); color: var(--muted); }
+/* While the bar is showing, its play/pause is the one primary; the header button steps back to ghost. */
+body:has(#bar:not([hidden])) #read.primary { background: transparent; color: var(--muted); font-weight: 400; opacity: 1; }
+body:has(#bar:not([hidden])) #read.primary:hover, body:has(#bar:not([hidden])) #read.primary:focus-visible {
+  background: var(--hover); color: var(--text);
+}
+
+@media (max-width: 640px) {
+  html { scroll-padding-top: 24px; scroll-padding-bottom: 140px; }
+  header { position: static; width: auto; margin-inline: 12px; gap: 8px; }
+  header h1 { flex: 1 0 100%; margin: 0 0 0 12px; }
+  label.field { flex: 1 0 100%; justify-content: space-between; padding-left: 12px; }
+  label.field select { flex: 1; min-width: 0; max-width: 14rem; }
+  header .btn { flex: 1; }
+}
 
 /* --- page --------------------------------------------------------------- */
-main { max-width: 72ch; margin: 0 auto; padding: 32px 20px 160px; }
+main { max-width: 68ch; margin: 0 auto; padding: 40px 20px 160px; }
 #engine { margin: 0 0 4px; font-size: 0.875rem; color: var(--muted); }
 #status { min-height: 1.5em; color: var(--muted); font-size: 0.9375rem; margin: 0 0 16px; }
 #status.error { color: var(--error); }
 #drop {
   display: grid; place-items: center; text-align: center; min-height: 50vh; padding: 32px;
-  border: 2px dashed var(--line); border-radius: 16px; color: var(--muted);
+  background: var(--surface); border: 1px solid var(--ring); border-radius: var(--radius-card); color: var(--muted);
 }
 #drop strong { display: block; color: var(--text); font-size: 1.25rem; margin-bottom: 8px; }
-body.dragging #drop, body.dragging #doc { outline: 3px dashed var(--accent); outline-offset: 8px; }
+body.dragging #drop, body.dragging #doc { outline: 2px dashed var(--accent); outline-offset: 8px; }
 
 /* --- the document ------------------------------------------------------- */
 #doc h1, #doc h2, #doc h3, #doc h4 { line-height: 1.3; margin: 1.6em 0 0.5em; }
 #doc h1 { font-size: 2rem; margin-top: 0; }
 #doc h2 { font-size: 1.5rem; }
 #doc h3 { font-size: 1.2rem; }
-#doc a { color: var(--accent); }
-#doc code { background: var(--code); padding: 0.1em 0.35em; border-radius: 6px; font-size: 0.9em; }
-#doc pre { background: var(--code); padding: 16px; border-radius: 12px; overflow-x: auto; }
+#doc a { color: var(--text); text-decoration-color: var(--accent); text-underline-offset: 3px; }
+#doc code { background: var(--code); padding: 0.1em 0.45em; border-radius: var(--pill); font-size: 0.9em; }
+/* Concentric: block radius 20 = inline code pill 12 + padding 8. */
+#doc pre { background: var(--code); padding: 16px 20px; border-radius: 20px; overflow-x: auto; }
 #doc pre code { padding: 0; background: none; }
-#doc blockquote { margin: 0; padding-left: 16px; border-left: 3px solid var(--line); color: var(--muted); }
+#doc blockquote { margin: 0; padding-left: 16px; border-left: 3px solid var(--ring); color: var(--muted); }
 #doc table { border-collapse: collapse; width: 100%; display: block; overflow-x: auto; }
-#doc th, #doc td { border-bottom: 1px solid var(--line); padding: 8px 12px; text-align: left; vertical-align: top; }
-#doc hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0; }
+#doc th, #doc td { border-bottom: 1px solid var(--ring); padding: 8px 12px; text-align: left; vertical-align: top; }
+#doc hr { border: 0; border-top: 1px solid var(--ring); margin: 2em 0; }
 #doc img { max-width: 100%; }
 [data-block] { cursor: pointer; border-radius: 8px; transition: background-color 150ms ease-out; }
-[data-reading] { background: var(--reading); box-shadow: 0 0 0 6px var(--reading); }
+[data-block]:hover { background: var(--hover); box-shadow: 0 0 0 6px var(--hover); }
+/* The active item gets the one accent: a calm tint plus a thin teal ring. */
+[data-reading], [data-reading]:hover {
+  background: var(--reading); box-shadow: 0 0 0 6px var(--reading); outline: 1px solid var(--accent); outline-offset: 6px;
+}
 #doc tr[data-reading] { box-shadow: none; }
 
 /* --- reading bar -------------------------------------------------------- */
@@ -83,18 +118,29 @@ body.dragging #drop, body.dragging #doc { outline: 3px dashed var(--accent); out
   margin: 0 auto; width: fit-content; max-width: calc(100vw - 16px);
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px;
   padding: var(--pad-bar); border-radius: var(--radius-outer);
-  background: var(--surface); border: 1px solid var(--line); box-shadow: 0 10px 30px rgb(0 0 0 / 0.18);
+  background: var(--surface); border: 1px solid var(--ring); box-shadow: var(--shadow); font-size: 14px; line-height: 1.4;
 }
 #bar button {
-  display: flex; align-items: center; justify-content: center; height: 44px; min-width: 44px; padding: 0 10px;
-  border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--muted); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; height: 36px; min-width: 36px; padding: 0 10px;
+  border: 2px solid transparent; border-radius: var(--pill); background: transparent; color: var(--muted); cursor: pointer;
 }
-#bar button:hover { background: var(--hover); color: var(--text); }
-#bar button.primary { background: var(--accent-soft); color: var(--accent); }
+#bar button:hover, #bar button:focus-visible { background: var(--hover); color: var(--text); }
+#bar button:active { background: var(--pressed); }
+/* Play and pause: the bar's one primary action (fill shared with .btn.primary above). */
+#bar button.primary { min-width: 52px; }
 #bar svg { width: 20px; height: 20px; }
 #rate { font-size: 0.875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-#bar .volume { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 10px; color: var(--muted); }
-#volume { width: 96px; accent-color: var(--muted); cursor: pointer; }
+#bar .volume { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; color: var(--muted); }
+#volume { width: 96px; height: 20px; margin: 0; background: transparent; appearance: none; cursor: pointer; }
+#volume::-webkit-slider-runnable-track { height: 4px; border-radius: var(--pill); background: var(--field); }
+#volume::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; border: 0; background: var(--text); }
+#volume::-moz-range-track { height: 4px; border-radius: var(--pill); background: var(--field); }
+#volume::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; border: 0; background: var(--text); }
+/* Narrow: one row of pills; volume is left to the device's own buttons. */
+@media (max-width: 640px) {
+  #bar { flex-wrap: nowrap; }
+  #bar .volume { display: none; }
+}
 
 .spin { animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
