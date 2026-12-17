@@ -22,7 +22,7 @@ import { renderMarkdown } from './text/markdown-blocks.ts';
 import { describeEngine, fillVoices, loadMenus } from './voice-menu.ts';
 import * as BrowserVoice from './voices/browser-voice.ts';
 import * as Catalog from './voices/catalog.ts';
-import { KokoroVoice } from './voices/kokoro-voice.ts';
+import { type KokoroProgress, KokoroVoice } from './voices/kokoro-voice.ts';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
@@ -251,9 +251,20 @@ function onVolume(): void {
 	Reader.setVolume(Number(volumeSlider.value));
 }
 
-function onKokoroProgress(progress: { stage: string; percent?: number }): void {
+// Kokoro on the processor is slower than speech: say why the graphics card is not used.
+function processorNote(gpuError: string | undefined): string {
+	const reason = gpuError === undefined
+		? 'this browser found no graphics card'
+		: `the graphics card failed (${gpuError})`;
+
+	return `Kokoro runs on the processor because ${reason}, so it stops now and then to get ahead.`;
+}
+
+function onKokoroProgress(progress: KokoroProgress): void {
 	if (progress.stage === 'download') {
-		say(`Downloading the Kokoro voice: ${progress.percent ?? 0}% (first time only)`);
+		say(`Downloading the Kokoro voice: ${progress.percent}% (first time only)`);
+	} else if (progress.device === 'wasm') {
+		say(processorNote(progress.gpuError));
 	} else {
 		say('');
 	}

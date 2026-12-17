@@ -39,7 +39,11 @@ const VOICES = [
 
 export type KokoroProgress =
 	| { stage: 'download'; percent: number } |
-	{ stage: 'ready'; device: Device };
+	{
+		stage: 'ready';
+		device: Device;
+		gpuError?: string;
+	};
 
 interface Job {
 	resolve(wav: ArrayBuffer): void;
@@ -145,7 +149,12 @@ function load(): Promise<Device> {
 			handle(event.data);
 
 			if (event.data.type === 'ready') {
-				onProgress({ stage: 'ready', device: event.data.device });
+				onProgress({
+					stage: 'ready',
+					device: event.data.device,
+					gpuError: event.data.gpuError,
+				});
+
 				resolve(event.data.device);
 			} else if (event.data.type === 'failed') {
 				reject(new Error(event.data.error));

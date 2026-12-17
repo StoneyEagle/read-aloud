@@ -27,7 +27,12 @@ export type WorkerRequest =
 
 export type WorkerReply =
 	| { type: 'progress'; progress: ProgressInfo } |
-	{ type: 'ready'; device: Device } |
+	// gpuError: why the graphics card could not run the voice, when it fell back to the processor.
+	{
+		type: 'ready';
+		device: Device;
+		gpuError?: string;
+	} |
 	{ type: 'failed'; error: string } |
 	{
 		type: 'done';
@@ -89,6 +94,7 @@ async function load(request: Extract<WorkerRequest, { type: 'load' }>): Promise<
 				progress_callback: (progress) => reply({ type: 'progress', progress }),
 			});
 		let device = request.device;
+		let gpuError: string | undefined;
 
 		try {
 			tts = await fromDevice(device);
@@ -96,11 +102,16 @@ async function load(request: Extract<WorkerRequest, { type: 'load' }>): Promise<
 			if (device !== 'webgpu')
 				throw error;
 
+			gpuError = messageOf(error as Error);
 			device = 'wasm';
 			tts = await fromDevice(device);
 		}
 
-		reply({ type: 'ready', device });
+		reply({
+			type: 'ready',
+			device,
+			gpuError,
+		});
 	} catch (error) {
 		reply({ type: 'failed', error: messageOf(error as Error) });
 	}
