@@ -212,6 +212,8 @@ function onVolume(): void {
 function onKokoroProgress(progress: { stage: string; percent?: number }): void {
 	if (progress.stage === 'download') {
 		say(`Downloading the Kokoro voice: ${progress.percent ?? 0}% (first time only)`);
+	} else {
+		say('');
 	}
 }
 

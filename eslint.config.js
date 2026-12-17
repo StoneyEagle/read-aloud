@@ -1,3 +1,3 @@
 import strict from '@nomercy-entertainment/strict-typescript';
 
-export default strict();
+export default strict({ ignores: ['src-tauri/target', 'src-tauri/gen'] });

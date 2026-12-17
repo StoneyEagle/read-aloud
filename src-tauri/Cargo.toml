@@ -1,0 +1,33 @@
+[package]
+name = "read-aloud"
+version = "0.1.0"
+description = "Reads a Markdown file out loud."
+authors = ["StoneyEagle"]
+license = "MIT"
+repository = "https://github.com/StoneyEagle/read-aloud"
+keywords = ["tts", "markdown", "read-aloud"]
+categories = ["multimedia::audio"]
+edition = "2024"
+rust-version = "1.92"
+
+[lib]
+name = "read_aloud_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.1", features = [] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+cargo = { level = "deny", priority = -1 }
+# Tauri's own dependency tree pulls several versions of the same crate (windows-*, etc.).
+# We cannot pick those versions, so only this one lint is allowed.
+multiple_crate_versions = "allow"
