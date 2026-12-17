@@ -14,6 +14,7 @@ import {
 	voiceSelect,
 	volumeSlider,
 } from './dom.ts';
+import { revealHeaderOnScrollUp } from './header-reveal.ts';
 import { ensureIsolation } from './isolation.ts';
 import * as MediaSession from './playback/media-session.ts';
 import * as Reader from './playback/reader.ts';
@@ -322,6 +323,7 @@ void ensureIsolation();
 
 volumeSlider.value = String(savedVolume);
 listen();
+revealHeaderOnScrollUp();
 Reader.render();
 // The voice menu must be filled before reading starts, or the first line uses no chosen voice.
 void loadMenus().then(reopenKeptFile);

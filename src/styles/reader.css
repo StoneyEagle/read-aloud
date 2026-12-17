@@ -70,7 +70,9 @@ body:has(#bar:not([hidden])) #read.primary:hover, body:has(#bar:not([hidden])) #
 
 @media (max-width: 640px) {
   html { scroll-padding-top: 24px; scroll-padding-bottom: 140px; }
-  header { position: static; width: auto; margin-inline: 12px; gap: 8px; }
+  /* Sticky, but tucked up out of view while scrolling down; scrolling up brings it back. */
+  header { top: 8px; width: auto; margin-inline: 12px; gap: 8px; transition: transform 200ms ease-out; }
+  header.tucked { transform: translateY(calc(-100% - 16px)); }
   header h1 { flex: 1 0 100%; margin: 0 0 0 12px; }
   label.field { flex: 1 0 100%; justify-content: space-between; padding-left: 12px; }
   label.field select { flex: 1; min-width: 0; max-width: 14rem; }
@@ -144,4 +146,4 @@ body.dragging #drop, body.dragging #doc { outline: 2px dashed var(--accent); out
 
 .spin { animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spin { animation: none; } [data-block] { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } [data-block], header { transition: none; } }

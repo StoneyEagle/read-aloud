@@ -12,6 +12,7 @@ export function element<T extends HTMLElement>(id: string, type: ElementType<T>)
 	return found;
 }
 
+export const header = element('top', HTMLElement);
 export const doc = element('doc', HTMLElement);
 export const drop = element('drop', HTMLElement);
 export const status = element('status', HTMLElement);
