@@ -2,6 +2,7 @@
    The model downloads once (about 326 MB for the graphics card, 92 MB without one)
    and the browser keeps it. It runs in a worker so the page never stalls.
    The page is served over https, so the worker is a normal module worker. */
+import { createPace } from './pace.ts';
 import type { ClipEngine, VoiceInfo } from './types.ts';
 import type { Device, WorkerReply, WorkerRequest } from './kokoro.worker.ts';
 
@@ -10,6 +11,10 @@ const createWorker = (): Worker =>
 
 const MODULE = 'https://cdn.jsdelivr.net/npm/kokoro-js@1.2.0/+esm';
 const MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
+
+// A line takes seconds, even on a busy processor (measured: 3 to 14 s). Silence for this long
+// means the worker is stuck.
+const LINE_TIMEOUT_MS = 120_000;
 
 type Accent = 'US' | 'GB';
 
@@ -51,6 +56,7 @@ let ready: Promise<Device> | null = null;
 let chain = Promise.resolve<Blob | undefined>(undefined);
 let nextId = 0;
 let onProgress: (progress: KokoroProgress) => void = () => {};
+const pace = createPace();
 const jobs = new Map<number, Job>();
 const files = new Map<string, FileProgress>();
 
@@ -103,11 +109,28 @@ function handle(reply: WorkerReply): void {
 	if (reply.error !== undefined) {
 		job?.reject(new Error(reply.error));
 	} else if (reply.wav) {
+		pace.record(reply.ms ?? 0, reply.seconds ?? 0);
 		job?.resolve(reply.wav);
 	}
 }
 
 const post = (target: Worker, request: WorkerRequest): void => target.postMessage(request);
+
+// Ends a worker that crashed or stopped answering. Every waiting line fails now, so the reader
+// can move on, and the next line starts a fresh worker.
+function stopWorker(error: Error): void {
+	const waiting = [...jobs.values()];
+
+	worker?.terminate();
+	worker = null;
+	ready = null;
+	jobs.clear();
+	files.clear();
+
+	for (const job of waiting) {
+		job.reject(error);
+	}
+}
 
 function load(): Promise<Device> {
 	if (ready)
@@ -129,8 +152,20 @@ function load(): Promise<Device> {
 			}
 		});
 
-		created.addEventListener('error', () =>
-			reject(new Error('the voice worker did not start')));
+		// Before it is ready this fails the start; after it, a crash fails every waiting line.
+		created.addEventListener('error', () => {
+			reject(new Error('the voice worker did not start'));
+
+			if (created === worker) {
+				stopWorker(new Error('the voice worker stopped'));
+			}
+		});
+
+		created.addEventListener('messageerror', () => {
+			if (created === worker) {
+				stopWorker(new Error('the voice worker sent an unreadable answer'));
+			}
+		});
 
 		onProgress({ stage: 'download', percent: 0 });
 
@@ -163,11 +198,29 @@ function generate(text: string, voice: string): Promise<ArrayBuffer> {
 		}
 
 		nextId += 1;
-		jobs.set(nextId, { resolve, reject });
+		const id = nextId;
+		const target = worker;
 
-		post(worker, {
+		const timer = window.setTimeout(() => {
+			if (target === worker) {
+				stopWorker(new Error('the voice stopped answering'));
+			}
+		}, LINE_TIMEOUT_MS);
+
+		jobs.set(id, {
+			resolve: (wav) => {
+				window.clearTimeout(timer);
+				resolve(wav);
+			},
+			reject: (error) => {
+				window.clearTimeout(timer);
+				reject(error);
+			},
+		});
+
+		post(target, {
 			type: 'speak',
-			id: nextId,
+			id,
 			text,
 			voice,
 		});
@@ -207,6 +260,7 @@ export const KokoroVoice = {
 	name: 'kokoro',
 	parallel: 1,
 	available: true,
+	pace,
 	list,
 	synthesize,
 	gpu,

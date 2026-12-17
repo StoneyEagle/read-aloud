@@ -4,6 +4,8 @@
 import type { ClipEngine } from '../voices/types.ts';
 
 const MAX_KEPT = 300;
+const WAV_HEADER_BYTES = 44;
+const WAV_BYTE_RATE_AT = 28;
 
 interface Entry {
 	promise: Promise<string | null>;
@@ -21,6 +23,7 @@ interface Job {
 const cache = new Map<string, Entry>();
 const queue: Job[] = [];
 const active = new Map<string, number>();
+const secondsOfUrl = new Map<string, number>();
 let controller = new AbortController();
 
 const keyOf = (engine: ClipEngine, voiceId: string, text: string): string =>
@@ -37,7 +40,22 @@ function changeActive(engine: ClipEngine, change: number): void {
 const nextStartable = (): number =>
 	queue.findIndex((job) => activeCount(job.engine) < job.engine.parallel);
 
-function finishJob(job: Job, blob: Blob, signal: AbortSignal): void {
+// How long a wav clip plays at normal speed, from its header. Other formats are not measured.
+async function wavSeconds(blob: Blob): Promise<number> {
+	if (blob.type !== 'audio/wav') {
+		return 0;
+	}
+
+	const view = new DataView(await blob.slice(0, WAV_HEADER_BYTES).arrayBuffer());
+	const bytesPerSecond = view.getUint32(WAV_BYTE_RATE_AT, true);
+
+	return bytesPerSecond > 0
+		? (blob.size - WAV_HEADER_BYTES) / bytesPerSecond
+		: 0;
+}
+
+async function finishJob(job: Job, blob: Blob, signal: AbortSignal): Promise<void> {
+	const seconds = await wavSeconds(blob);
 	const entry = cache.get(job.key);
 
 	if (signal.aborted || !entry) {
@@ -47,6 +65,7 @@ function finishJob(job: Job, blob: Blob, signal: AbortSignal): void {
 	}
 
 	entry.url = URL.createObjectURL(blob);
+	secondsOfUrl.set(entry.url, seconds);
 	job.resolve(entry.url);
 }
 
@@ -102,6 +121,7 @@ function trim(): void {
 
 		if (entry.url) {
 			URL.revokeObjectURL(entry.url);
+			secondsOfUrl.delete(entry.url);
 		}
 
 		cache.delete(key);
@@ -183,7 +203,15 @@ export function reset(): void {
 	}
 
 	cache.clear();
+	secondsOfUrl.clear();
 }
+
+// The clip's address when it is already made, else null.
+export const readyClip = (engine: ClipEngine, voiceId: string, text: string): string | null =>
+	cache.get(keyOf(engine, voiceId, text))?.url ?? null;
+
+// How long a made clip plays at normal speed.
+export const secondsOf = (url: string): number => secondsOfUrl.get(url) ?? 0;
 
 // Resolves once `count` of the promises settled, or after `maxMs`, whichever comes first.
 export function whenBuffered(

@@ -33,11 +33,16 @@ export type WorkerReply =
 		type: 'done';
 		id: number;
 		wav?: ArrayBuffer;
+		// How long the line took to make, and how long it plays at normal speed.
+		ms?: number;
+		seconds?: number;
 		error?: string;
 	};
 
 // The small part of kokoro-js that is used here.
 interface KokoroAudio {
+	audio: Float32Array;
+	sampling_rate: number;
 	toWav(): ArrayBuffer;
 }
 
@@ -71,6 +76,9 @@ const messageOf = (error: Error | string): string =>
 
 async function load(request: Extract<WorkerRequest, { type: 'load' }>): Promise<void> {
 	try {
+		// kokoro-js keeps its runtime settings inside its own bundle. On a cross-origin isolated page
+		// the runtime picks half the processor threads, at most 4; measured on this PC, 8 threads
+		// made speech no faster than 4, so that default stays.
 		const { KokoroTTS } = await import(/* @vite-ignore */ request.module) as KokoroModule;
 		const fromDevice = (device: Device): Promise<KokoroVoiceModel> =>
 			KokoroTTS.from_pretrained(request.model, {
@@ -103,12 +111,17 @@ async function speak(request: Extract<WorkerRequest, { type: 'speak' }>): Promis
 		if (!tts)
 			throw new Error('the voice is not loaded');
 
-		const wav = (await tts.generate(request.text, { voice: request.voice })).toWav();
+		const started = performance.now();
+		const audio = await tts.generate(request.text, { voice: request.voice });
+		const ms = performance.now() - started;
+		const wav = audio.toWav();
 
 		reply({
 			type: 'done',
 			id: request.id,
 			wav,
+			ms,
+			seconds: audio.audio.length / audio.sampling_rate,
 		}, [wav]);
 	} catch (error) {
 		reply({

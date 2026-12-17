@@ -1,3 +1,5 @@
+import type { Pace } from './pace.ts';
+
 export interface VoiceInfo {
 	id: string;
 	lang: string;
@@ -12,6 +14,8 @@ export interface ClipEngine {
 	// How many clips may be made at the same time.
 	readonly parallel: number;
 	readonly available: boolean;
+	// Present for an engine that can be slower than speech: the reader then buffers by seconds of audio.
+	readonly pace?: Pace;
 	list(): Promise<VoiceInfo[]>;
 	synthesize(text: string, voiceId: string, signal: AbortSignal): Promise<Blob>;
 }

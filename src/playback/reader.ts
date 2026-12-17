@@ -18,6 +18,7 @@ import * as BrowserVoice from '../voices/browser-voice.ts';
 import * as Catalog from '../voices/catalog.ts';
 import type { ClipEngine } from '../voices/types.ts';
 import * as Clips from './clips.ts';
+import * as Prebuffer from './prebuffer.ts';
 
 type State = 'idle' | 'playing' | 'paused';
 type Unit = 'paragraph' | 'section';
@@ -26,6 +27,8 @@ const RATES = [0.75, 1, 1.25, 1.5, 1.75, 2];
 // Keep this many lines fetched ahead, and wait for a few before the first one plays.
 const BUFFER_AHEAD = 10;
 const START_BUFFER = 3;
+// A slow voice keeps more lines in the queue, so it works on the next ones while paused too.
+const PACED_AHEAD = 16;
 const START_BUFFER_MAX_WAIT_MS = 8000;
 const FAILURES_BEFORE_FALLBACK = 3;
 const TOP_MARGIN = 96;
@@ -267,16 +270,16 @@ function playClip(url: string, text: string, id: number): void {
 }
 
 // The lines after the current one, across blocks, so their clips load while this one plays.
-function upcomingTexts(): string[] {
-	const texts = sentences.slice(sentenceIndex + 1, sentenceIndex + 1 + BUFFER_AHEAD);
+function upcomingTexts(limit: number): string[] {
+	const texts = sentences.slice(sentenceIndex + 1, sentenceIndex + 1 + limit);
 
 	for (let index = blockIndex + 1; index < blocks.length; index += 1) {
-		if (texts.length >= BUFFER_AHEAD) {
+		if (texts.length >= limit) {
 			break;
 		}
 
 		const block = blocks[index];
-		const room = BUFFER_AHEAD - texts.length;
+		const room = limit - texts.length;
 
 		if (block) {
 			texts.push(...speechesFor(block).slice(0, room));
@@ -330,14 +333,27 @@ async function speakWithClips(
 	id: number,
 	fillBuffer: boolean,
 ): Promise<void> {
+	const { pace } = engine;
+	const stalled = Clips.readyClip(engine, voiceId, text) === null;
+
 	Clips.dropQueued();
 	const current = Clips.clip(engine, text, voiceId, true);
-	const ahead = upcomingTexts().map((upcoming) => Clips.clip(engine, upcoming, voiceId));
+	const limit = pace
+		? PACED_AHEAD
+		: BUFFER_AHEAD;
+	const ahead = upcomingTexts(limit).map((upcoming) => Clips.clip(engine, upcoming, voiceId));
 
 	setLoading(true);
 
-	// From a cold start, wait for a few lines so the next ones are ready when this one ends.
-	if (fillBuffer) {
+	if (pace) {
+		// A slow voice is buffered by seconds of speech, on a cold start and whenever it ran dry.
+		if (fillBuffer || stalled) {
+			const isCurrent = (): boolean => id === runId;
+
+			await Prebuffer.fill([current, ...ahead], pace, rate, isCurrent);
+		}
+	} else if (fillBuffer) {
+		// From a cold start, wait for a few lines so the next ones are ready when this one ends.
 		await Clips.whenBuffered([current, ...ahead], START_BUFFER, START_BUFFER_MAX_WAIT_MS);
 	}
 
