@@ -1,8 +1,8 @@
-/* While reading, a silent sound loops under the voice. A phone with the screen off then keeps
-   the reader awake and its lock-screen controls between lines. Chrome treats sound shorter
-   than 5 seconds as a short beep without controls, and most lines are shorter, so the silence
-   is 10 seconds long. It is made at full media quality (48 kHz, 16-bit): at 8 kHz, telephone
-   quality, a phone can switch its whole sound output down and the voice sounds like a call. */
+/* The silence that fills the gap while the next line loads, so a phone with the screen off keeps
+   the reader awake and its lock-screen controls. It plays on the reader's one audio element,
+   never next to the voice: two streams at once can make a phone drop all sound to call quality.
+   Chrome treats sound shorter than 5 seconds as a short beep without controls, so it is
+   10 seconds long, at full media quality (48 kHz, 16-bit). */
 
 const SAMPLE_RATE = 48000;
 const BYTES_PER_SAMPLE = 2;
@@ -36,18 +36,11 @@ function silentWav(): string {
 	return URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
 }
 
-let silence: HTMLAudioElement | null = null;
+let url = '';
 
-export function hold(): void {
-	if (!silence) {
-		silence = new Audio(silentWav());
-		silence.loop = true;
-	}
+// The reader loops this on its one audio element while a line loads, never on a second one.
+export function silentUrl(): string {
+	url ||= silentWav();
 
-	// Without a tap first the browser may refuse; reading then goes on without it.
-	silence.play().catch(() => undefined);
-}
-
-export function release(): void {
-	silence?.pause();
+	return url;
 }

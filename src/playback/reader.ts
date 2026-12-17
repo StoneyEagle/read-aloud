@@ -160,26 +160,35 @@ function showOnLockScreen(): void {
 		place: `Paragraph ${blockIndex + 1} of ${blocks.length}`,
 		file: document.title,
 	});
+}
 
-	if (state === 'playing') {
-		AudioFocus.hold();
-	} else {
-		AudioFocus.release();
+// While a line loads, the same audio element loops silence: the phone keeps the session and its
+// lock-screen controls, and there is never a second sound stream next to the voice.
+function fillGap(): void {
+	if (state !== 'playing' || player) {
+		return;
 	}
+
+	clipAudio.loop = true;
+	clipAudio.src = AudioFocus.silentUrl();
+	clipAudio.play().catch(() => undefined);
 }
 
 function setLoading(value: boolean): void {
 	loading = value;
+
+	if (value) {
+		fillGap();
+	}
+
 	render();
 }
 
 function silence(): void {
-	if (player) {
-		player.onended = null;
-		player.onerror = null;
-		player.pause();
-		player = null;
-	}
+	clipAudio.onended = null;
+	clipAudio.onerror = null;
+	clipAudio.pause();
+	player = null;
 }
 
 function finished(id: number): void {
@@ -269,6 +278,7 @@ function playClip(url: string, engine: ClipEngine, id: number): void {
 	const audio = clipAudio;
 	let gaveUp = false;
 
+	audio.loop = false;
 	audio.src = url;
 
 	const fallback = (): void => {
